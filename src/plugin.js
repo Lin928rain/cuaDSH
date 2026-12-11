@@ -19,7 +19,7 @@ export function apply(ctx, config = {}) {
 
   // Run startup alongside DSH boot. A CUA failure should leave the profile usable.
   const executable = findDriver(config.driverPath)
-  const startup = executable.then(path => startDriver(path, controller.signal)).catch(error => {
+  const startup = executable.then(path => startDriver(path, config.serveArgs, controller.signal)).catch(error => {
     if (!controller.signal.aborted) console.warn(`[cuaDSH] ${error.message}`)
   })
   registerCuaTool(ctx, async () => {
@@ -28,18 +28,27 @@ export function apply(ctx, config = {}) {
   })
 }
 
-async function startDriver(executable, shutdown) {
+async function startDriver(executable, serveArgs = [], shutdown) {
+  if (!Array.isArray(serveArgs) || serveArgs.some(arg => typeof arg !== 'string' || !arg.trim() || arg.includes('\0'))) {
+    throw new Error('serveArgs must be an array of nonempty strings.')
+  }
+  if (serveArgs.some(arg => /^--(?:socket|pid-file)(?:=|$)/.test(arg))) {
+    throw new Error('serveArgs must use the default socket and pid file so cuaDSH can find the daemon.')
+  }
+
   const signal = AbortSignal.any([shutdown, AbortSignal.timeout(15_000)])
   const options = { signal, windowsHide: true, timeout: 4_000 }
 
   const state = await driverStatus(executable, options)
+  if (serveArgs.length && state !== 'stopped') {
+    console.warn('[cuaDSH] serveArgs apply only to a new daemon launched by cuaDSH. A shared daemon is already running or starting.')
+  }
   if (state === 'running') {
     console.info('[cuaDSH] Reusing the running Cua Driver daemon.')
     return
   }
 
-  // Reuse the existing scheduled task's interactive session and launch settings.
-  const source = state === 'starting' ? 'an existing Cua launch' : await launchDriver(executable, options)
+  const source = state === 'starting' ? 'an existing Cua launch' : await launchDriver(executable, serveArgs, options)
   try {
     while ((await driverStatus(executable, options)) !== 'running') {
       await delay(250, undefined, { signal })
@@ -53,28 +62,31 @@ async function startDriver(executable, shutdown) {
   console.info(`[cuaDSH] Cua Driver is ready via ${source}.`)
 }
 
-async function launchDriver(executable, options) {
-  const { stdout } = await run(executable, ['autostart', 'status'], options)
-  switch (stdout.trim()) {
-    case 'not-registered': {
-      options.signal.throwIfAborted()
-      const child = spawn(executable, ['serve'], {
-        detached: true,
-        stdio: 'ignore',
-        windowsHide: true,
-      })
-      await once(child, 'spawn')
-      child.unref()
-      return 'cua-driver serve'
-    }
-    case 'registered (not running)':
+async function launchDriver(executable, serveArgs, options) {
+  // The scheduled task owns its command line. Explicit flags require a direct launch.
+  if (!serveArgs.length) {
+    const { stdout } = await run(executable, ['autostart', 'status'], options)
+    const taskStatus = stdout.trim()
+    if (taskStatus === 'registered (not running)') {
       await run(executable, ['autostart', 'kick'], options)
+    }
+    if (taskStatus === 'registered (not running)' || taskStatus === 'registered (running)') {
       return 'the Cua scheduled task'
-    case 'registered (running)':
-      return 'the Cua scheduled task'
-    default:
-      throw new Error(`Unrecognized Cua autostart status: ${stdout.trim()}`)
+    }
+    if (taskStatus !== 'not-registered') {
+      throw new Error(`Unrecognized Cua autostart status: ${taskStatus}`)
+    }
   }
+
+  options.signal.throwIfAborted()
+  const child = spawn(executable, ['serve', ...serveArgs], {
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true,
+  })
+  await once(child, 'spawn')
+  child.unref()
+  return serveArgs.length ? 'cua-driver serve with configured serveArgs' : 'cua-driver serve'
 }
 
 async function driverStatus(executable, options) {

@@ -1,6 +1,7 @@
 import { createMcpToolDefinition } from '@deepseek-ai/dsh-mcp-client'
 import { Client } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
+import packageInfo from '../package.json' with { type: 'json' }
 
 const socket = String.raw`\\.\pipe\cua-driver`
 
@@ -36,7 +37,7 @@ export function registerCuaTool(ctx, getExecutable) {
   const tool = createMcpToolDefinition(ctx, {
     name: 'cua_driver',
     rawName: 'cua_driver',
-    description: 'Use the loaded cua-driver Skill to operate local apps. Use this entry point for Cua actions. List tool names, describe one tool to read its input schema, or call it with JSON arguments.',
+    description: 'Use the loaded cua-driver Skill to operate local apps. List tool names, describe a tool, or call it with JSON arguments. For multi-step browser work, use the same explicit session in every browser call.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -53,7 +54,8 @@ export function registerCuaTool(ctx, getExecutable) {
 
       const client = await connection(agent, signal)
       if (args.operation === 'call') {
-        return client.callTool({ name: args.tool, arguments: args.arguments ?? {} }, { signal, timeout: 60_000 })
+        const result = await client.callTool({ name: args.tool, arguments: args.arguments ?? {} }, { signal, timeout: 60_000 })
+        return includeStructuredContent(result)
       }
 
       const { tools } = await client.listTools(undefined, { signal, timeout: 10_000 })
@@ -69,7 +71,7 @@ export function registerCuaTool(ctx, getExecutable) {
   async function connection(agent, signal) {
     let entry = connections.get(agent)
     if (!entry) {
-      const client = new Client({ name: 'cuaDSH', version: '0.1.0' })
+      const client = new Client({ name: 'cuaDSH', version: packageInfo.version })
       const lifetime = new AbortController()
       const abort = AbortSignal.any([signal, lifetime.signal])
 
@@ -102,6 +104,19 @@ export function registerCuaTool(ctx, getExecutable) {
       ctx.logger.warn(`[cuaDSH] ${error.message}`)
     })
   }
+}
+
+function includeStructuredContent(result) {
+  if (result.isError || result.structuredContent === undefined) return result
+
+  // Native DSH renders MCP content blocks while retaining structuredContent in the tool value.
+  const json = JSON.stringify(result.structuredContent)
+  const formattedJson = JSON.stringify(result.structuredContent, null, 2)
+  if (result.content.some(block => block.type === 'text' && [json, formattedJson].includes(block.text.trim()))) {
+    return result
+  }
+
+  return { ...result, content: [...result.content, { type: 'text', text: json }] }
 }
 
 function textResult(text) {

@@ -2,7 +2,7 @@
 
 让 Cua Driver 随 Windows 上的 DeepSeek Harness 启动。`cuaDSH` 是 DSH 插件，安装包名为 `cuadsh`。适配 DSH `0.2.2-rc.5` 和 Cua Driver `0.73.1`。
 
-DSH 启动 Profile 时，插件检查 Cua Driver 的共享守护进程。已有服务就复用。已有 Windows 计划任务时沿用它的启动设置，否则在当前桌面会话里隐藏启动 `cua-driver serve`。共享服务可以继续供其他客户端使用，退出 DSH 时会保留。启动失败会记到 DSH 的日志，聊天仍然可用。
+DSH 启动 Profile 时，插件检查 Cua Driver 的共享守护进程。已有服务就复用。默认沿用已注册的 Windows 计划任务，或者在当前桌面会话里隐藏启动 `cua-driver serve`。共享服务可以继续供其他客户端使用，退出 DSH 时会保留。启动失败会记到 DSH 的日志，聊天仍然可用。
 
 普通对话里，Agent 只看到官方 `cua-driver` Skill 的简短描述。在一轮对话里打开 Skill 后，该 Agent 才看到 `cua_driver` 入口。它可以通过 `describe` 读取单个 CUA 工具的参数，或者通过 `call` 调用具体工具。一轮结束后入口隐藏。
 
@@ -11,10 +11,10 @@ DSH 启动 Profile 时，插件检查 Cua Driver 的共享守护进程。已有�
 ## 安装
 
 1. 安装 Cua Driver，确认 `cua-driver --version` 可用。官方 Skill 可放在 `~/.agents/skills/cua-driver/SKILL.md`，已有副本可直接使用。没有副本时，可运行 `cua-driver skills install` 安装官方 Skill。
-2. 从 [v0.1.0 Release](https://github.com/Lin928rain/cuaDSH/releases/tag/v0.1.0) 下载 `cuadsh-0.1.0.tgz`，或在源码目录运行 `npm pack`。在安装包所在目录运行下面的命令。如果使用 Web Profile，将命令里的 `desktop` 改为 `web`。
+2. 从 [GitHub Releases](https://github.com/Lin928rain/cuaDSH/releases) 下载对应版本的 `.tgz`，或在源码目录运行 `npm pack`。在安装包所在目录运行下面的命令，文件名换成实际下载的版本。如果使用 Web Profile，将命令里的 `desktop` 改为 `web`。
 
    ```powershell
-   dsh plugin --profile desktop add ./cuadsh-0.1.0.tgz
+   dsh plugin --profile desktop add ./cuadsh-0.1.1.tgz
    ```
 
 3. 如果该 Profile 仍启用了 Cua Driver MCP，停用那条配置以移除常驻工具声明。重启 DSH 后，在启用了 Skill 的预设里开一个新对话。让 Agent 打开 `cua-driver` Skill，并用 `cua_driver` 查询 `list_windows` 的参数即可验证。
@@ -26,5 +26,25 @@ DSH 启动 Profile 时，插件检查 Cua Driver 的共享守护进程。已有�
   config:
     driverPath: 'C:\path\to\cua-driver.exe'
 ```
+
+## Cua Driver 启动参数
+
+在同一个 `cordis.patch.yml` 的 `cuadsh` 配置中设置 `serveArgs`。只需授权附加已登录的 Chromium 浏览器时，可以保留 `standard` 模式并添加单项授权。
+
+```yaml
+- id: cuadsh
+  config:
+    serveArgs: ['--grant', 'existing-profile']
+```
+
+要使用 Cua Driver 的 `unrestricted` 模式，把数组改成 `['--dangerously-bypass-approvals']`。权限作用于共享 daemon，连接它的客户端都会使用该模式。
+
+`serveArgs` 非空时，cuaDSH 会在没有 daemon 的情况下直接启动 `cua-driver serve`。运行中或正在启动的 daemon 会继续复用。首次切换时，在 CUA 空闲后退出 DSH、停止旧 daemon，再启动 DSH。如果 Windows 开机计划任务需要保留并会先启动 daemon，请在该任务的启动命令里设置相同参数。插件使用默认命名管道和 PID 文件。
+
+## 浏览器工具
+
+`get_browser_state` 的结构化结果包含 `target_id` 和 `tabs`，从目标标签页读取 `tab_id`。从 `browser_prepare` 到读取和操作标签页，每次调用都用同一个显式 `session`。继续下一轮时，可用 `/cua-driver` 重新激活入口，随后沿用该浏览器会话。
+
+需要 Windows 前台辅助时，在允许前台操作的情况下给 `browser_prepare` 显式传 `delivery_mode: "foreground"`。绑定失败后先核对目标窗口，再决定是否重试。`run_script` 的可用工具由 Cua Driver 决定，浏览器流程可以通过单独调用相应工具完成。
 
 运行 `dsh plugin --profile desktop remove cuadsh` 并重启 DSH 可卸载插件。
