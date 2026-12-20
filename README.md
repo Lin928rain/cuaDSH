@@ -1,6 +1,6 @@
 # cuaDSH
 
-让 Cua Driver 随 Windows 上的 DeepSeek Harness 启动。`cuaDSH` 是 DSH 插件，安装包名为 `cuadsh`。适配 DSH `0.2.2-rc.5` 和 Cua Driver `0.73.1`。
+让 Cua Driver 随 Windows 上的 DeepSeek Harness 启动。`cuaDSH` 是 DSH 插件，安装包名为 `cuadsh`。DSH 版本范围为 `>=0.2.2-rc.5 <1.0.0-0`，包含其间的预发布版。已在 `0.2.2-rc.5` 和 `0.3.0-rc.4` 验证按需加载。后续 0.x 版本如变更插件 API，可能仍需适配。
 
 DSH 启动 Profile 时，插件检查 Cua Driver 的共享守护进程。已有服务就复用。默认沿用已注册的 Windows 计划任务，或者在当前桌面会话里隐藏启动 `cua-driver serve`。共享服务可以继续供其他客户端使用，退出 DSH 时会保留。启动失败会记到 DSH 的日志，聊天仍然可用。
 
@@ -8,16 +8,19 @@ DSH 启动 Profile 时，插件检查 Cua Driver 的共享守护进程。已有�
 
 入口通过私有 MCP 连接访问共享守护进程，复用 CUA 的权限、会话和截图能力。无需更改 DSH 的 PowerShell 沙箱或使用 `toolLoading`。
 
-## 安装
+## 一键安装与更新
 
 1. 安装 Cua Driver，确认 `cua-driver --version` 可用。官方 Skill 可放在 `~/.agents/skills/cua-driver/SKILL.md`，已有副本可直接使用。没有副本时，可运行 `cua-driver skills install` 安装官方 Skill。
-2. 从 [GitHub Releases](https://github.com/Lin928rain/cuaDSH/releases) 下载对应版本的 `.tgz`，或在源码目录运行 `npm pack`。在安装包所在目录运行下面的命令，文件名换成实际下载的版本。如果使用 Web Profile，将命令里的 `desktop` 改为 `web`。
-
-   ```powershell
-   dsh plugin --profile desktop add ./cuadsh-0.1.1.tgz
-   ```
-
+2. 下载并双击 [update-cuaDSH.cmd](https://github.com/Lin928rain/cuaDSH/releases/latest/download/update-cuaDSH.cmd)。默认安装到 Desktop Profile。以后双击同一个文件即可检查更新，已是最新版时会直接退出。
 3. 如果该 Profile 仍启用了 Cua Driver MCP，停用那条配置以移除常驻工具声明。重启 DSH 后，在启用了 Skill 的预设里开一个新对话。让 Agent 打开 `cua-driver` Skill，并用 `cua_driver` 查询 `list_windows` 的参数即可验证。
+
+更新器从 GitHub 最新正式 Release 下载插件，核对 SHA-256 后调用 DSH 的插件管理命令。安装包保存在 `%LOCALAPPDATA%\cuaDSH\packages`，DSH 的锁文件会引用它。更新后重启 DSH。更新器只管理 cuaDSH 插件。
+
+使用 Web Profile 时运行 `.\update-cuaDSH.cmd web`。更新器优先查找 Windows 已注册的 DSH 桌面安装，再查找 PATH。多版本共存时可通过环境变量 `CUADSH_CLI` 指定 `dsh.cmd` 或 `dsh.exe` 的完整路径。
+
+手动安装可从 [GitHub Releases](https://github.com/Lin928rain/cuaDSH/releases) 下载对应版本的安装包，在下载目录运行 `dsh plugin --profile desktop add ./cuadsh-0.2.0.tgz`。
+
+## 指定 Cua Driver
 
 插件从 DSH 的 `PATH` 或 Windows 常用安装目录查找 `cua-driver.exe`。需要指定其他安装时，在该 Profile 的 `cordis.patch.yml` 加入下面的覆盖项，并填入可执行文件的绝对路径。
 

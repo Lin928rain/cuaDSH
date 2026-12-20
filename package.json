@@ -1,6 +1,6 @@
 {
   "name": "cuadsh",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Start Cua Driver with DeepSeek Harness and use the Cua skill on demand",
   "type": "module",
   "exports": {
@@ -10,11 +10,11 @@
   "files": ["src", "cordis.patch.yml"],
   "engines": {
     "node": ">=24",
-    "dsh": "0.2.2-rc.5"
+    "dsh": ">=0.2.2-rc.5 <1.0.0-0"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-mcp-client": "0.2.2-rc.5",
-    "@modelcontextprotocol/client": "2.2.0"
+    "@deepseek-ai/dsh-mcp-client": ">=0.2.2-rc.5 <1.0.0-0",
+    "@modelcontextprotocol/client": "^2.2.0"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh-mcp-client": { "optional": true },

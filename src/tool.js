@@ -66,7 +66,15 @@ export function registerCuaTool(ctx, getExecutable) {
       return textResult(JSON.stringify({ name, description, inputSchema }))
     },
   })
-  ctx.tools.register(tool, { when: ({ agent }) => active.has(agent) })
+  // Newer DSH queries a registry with the viewing agent as its scope.
+  if (typeof ctx.tools.include === 'function') {
+    ctx.tools.include({
+      get: (name, scope) => name === tool.name && active.has(scope) ? tool : undefined,
+      getAll: scope => active.has(scope) ? [tool] : [],
+    })
+  } else {
+    ctx.tools.register(tool, { when: ({ agent }) => active.has(agent) })
+  }
 
   async function connection(agent, signal) {
     let entry = connections.get(agent)
